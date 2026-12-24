@@ -4,16 +4,13 @@
 
 Репозиторий: <https://github.com/zvyagaaa/deformer-studio>
 
-> [!IMPORTANT]
-> **Первый запуск exe долгий — это нормально, это не вирус и не майнер.**
-> `DeFormer Studio.exe` — single-file PyInstaller-сборка: при каждом старте он распаковывает ~4 ГБ
-> (Python, PyTorch/CUDA, WebView2-обвязку) в `data\tmp` рядом с собой. Окно появляется через
-> **30–90 секунд** (на HDD/слабом CPU — дольше), всё это время в Диспетчере задач видна активная
-> загрузка CPU и диска. Это и есть распаковка, а не майнинг. Интернет приложению нужен только
-> для скачивания весов DeFormer с Hugging Face по кнопке; аудио никуда не отправляется.
-> Исходники полностью открыты в этом репозитории, exe собирается из них командой
-> `packaging\build.ps1`. Windows SmartScreen может ругаться на «Unknown publisher», потому что
-> мы не покупали цифровую подпись — жмите «Подробнее» → «Выполнить в любом случае».
+> [!NOTE]
+> **Это не вирус и не майнер.** Исходники полностью открыты в этом репозитории, exe собирается из них
+> командой `packaging\build.ps1`. Интернет приложению нужен только для скачивания весов DeFormer
+> с Hugging Face по кнопке; аудио никуда не отправляется. Windows SmartScreen может ругаться на
+> «Unknown publisher», потому что мы не покупали цифровую подпись — жмите «Подробнее» →
+> «Выполнить в любом случае». Первый запуск может занять чуть больше обычного: Windows/антивирус
+> проверяет 4 ГБ библиотек в `_internal` — это нормально.
 
 ![DeFormer Studio — очередь](docs/screenshot-main.png)
 
@@ -31,7 +28,7 @@
 - **Две модели**: DeFormer-S (46M, по умолчанию, ~4.6 ГБ VRAM) и DeFormer-M (152.5M, качество выше, ~7.4 ГБ VRAM). Модели скачиваются кнопкой из интерфейса или скриптом, с проверкой SHA-256.
 - **Интерфейс**: русский и английский, тёмная тема, адаптивная вёрстка; всё работает офлайн, без CDN и сборщика фронтенда.
 - **Десктопное приложение**: отдельное нативное окно (pywebview + Edge WebView2), а не вкладка браузера. Никаких адресов и портов выбирать не нужно; `start.cmd` открывает окно и всё.
-- **Один `DeFormer Studio.exe`**: PyInstaller onefile-сборка без консоли и без cmd — двойной клик по exe открывает то же окно. Внутри уже Python, PyTorch, звук и WebView2-обвязка.
+- **Десктоп-сборка onedir**: маленький `DeFormer Studio.exe` (34,7 МБ) + папка `_internal` (4,16 ГБ) с библиотеками Python/PyTorch/CUDA рядом. Никакого cmd и консоли — двойной клик по exe, окно открывается за ~1 секунду.
 - **Только то, что нужно**: разделение на дорожки. MIDI, аккорды, ноты, обложки и т. п. в проект не входят.
 
 ## Быстрый старт (Windows)
@@ -62,16 +59,18 @@ start.cmd
 Если обновляетесь с v0.1.0, доустановите зависимость окна: `.\.venv\Scripts\python.exe -m pip install -r requirements.txt` (там появился `pywebview`).
 Вручную модели кладутся в `models/deformer_s.pt` / `models/deformer_m.pt`.
 
-### Один exe (Windows)
+### Сборка exe (Windows, onedir)
 
-Готовая сборка: `dist\DeFormer Studio.exe` (~2.8 ГБ, single-file, без консольного окна). Запускается двойным кликом, как обычная программа: `cmd`/PowerShell не нужны.
+Готовая сборка: папка `dist\DeFormer Studio\`:
 
-Почему 2.6–2.8 ГБ: внутри несжатый runtime PyTorch для CUDA (~4.1 ГБ DLL: `torch_cuda` 774 МБ, `cublasLt` 643 МБ, `cudnn_engines` 459 МБ, `cusparse` 362 МБ, `cufft` 263 МБ и т. д.), сжатый в один exe. Веса DeFormer (184 МБ у S) в exe **не входят** — скачиваются отдельно. CPU-сборка была бы в разы меньше, но разделение трека шло бы минуты вместо секунд.
+- `DeFormer Studio.exe` — **34,7 МБ**, только код/ресурсы приложения и bootloader, без консольного окна;
+- `_internal\` — **4,16 ГБ** общих библиотек: Python 3.12, PyTorch 2.11 + CUDA 12.8 (torch_cuda 774 МБ, cublasLt 643 МБ, cudnn 459 МБ и т. д.), numpy, soundfile, pywebview/WebView2, pythonnet.
 
-- При каждом запуске exe распаковывается в `data\tmp` рядом с собой (обычно 30–60 с; при повторном запуске Windows кэширует файлы и может быть быстрее, но распаковка идёт заново — это нормально); это не `%TEMP%` — на этой машине он не работает для PyInstaller.
-- Веса моделей и результаты живут рядом с exe: положите `deformer_s.pt` в `models\` (или нажмите «Скачать» в приложении). Всё остальное уже внутри exe.
-- Если exe перенести в другую папку, он создаст там свои `data\` и `models\`. Для переноса прогресса/моделей просто скопируйте эти папки рядом.
-- В сборке учтены две особенности Windows: pythonnet .NET-загрузчик не читает `Python.Runtime.dll` из пути с кириллицей (runtime при старте копируется в ASCII-папку `C:\ProgramData\DeFormerStudio`, если путь не ASCII) и PyTorch требует свежий MSVC runtime (берётся из System32 вместо старого из JDK на PATH).
+Запуск — двойной клик по `DeFormer Studio.exe` внутри этой папки. `cmd`/PowerShell не нужны, окно появляется за **1–2 секунды** (в тесте API ядра ответил через 1,1 с), распаковки в temp нет. Держите exe и `_internal` вместе; папку можно свободно переносить и копировать целиком.
+
+Почему exe маленький, а папка 4 ГБ: библиотеки лежат рядом с exe, как обычные shared libraries, а не упакованы в один файл. Если собирать одним exe (`--onefile`), они сжимаются внутрь (получается ~2,7 ГБ на диск, сборка идёт ~12 минут, каждый запуск распаковывает 4 ГБ 30–90 с) — от этого варианта мы отказались в пользу onedir. Веса DeFormer (184 МБ у S) не входят ни в exe, ни в `_internal`: положите `deformer_s.pt` в `models\` рядом с exe (или нажмите «Скачать» в приложении).
+
+Если перенести папку в другое место, `data\` и `models\` создаются рядом с exe; для переноса прогресса/моделей просто скопируйте их вместе с папкой. В сборке учтены две особенности Windows: pythonnet .NET-загрузчик не читает `Python.Runtime.dll` из пути с кириллицей (runtime при старте копируется в ASCII-папку `C:\ProgramData\DeFormerStudio`, если путь не ASCII) и PyTorch требует свежий MSVC runtime (берётся из System32 вместо старого из JDK на PATH).
 
 Пересобрать самому (нужны `requirements.txt` + `requirements-build.txt`):
 
@@ -79,7 +78,7 @@ start.cmd
 powershell -ExecutionPolicy Bypass -File packaging\build.ps1
 ```
 
-Скрипт чистит PATH от JDK, запускает PyInstaller со spec-файлом `packaging\DeFormerStudio.spec` и кладёт результат в `dist\DeFormer Studio.exe`.
+Скрипт чистит PATH от JDK, запускает PyInstaller со spec-файлом `packaging\DeFormerStudio.spec` и кладёт результат в `dist\DeFormer Studio\DeFormer Studio.exe` (плюс `_internal`). Сборка занимает ~4 минуты.
 
 Linux/macOS:
 
@@ -149,7 +148,7 @@ desktop_app.py        # нативное окно приложения (pywebvie
 engine_worker.py      # отдельный процесс: DeFormer -> 12 WAV + instrumental + метаданные
 static/               # SPA без сборки: index.html, styles.css, app.js, favicon.svg
 vendor/deformer/      # DeFormer (CC-BY-NC-4.0) с патчем памяти; см. THIRD_PARTY_NOTICES.md
-packaging/            # PyInstaller spec (onefile, windowed) + build.ps1
+packaging/            # PyInstaller spec (onedir, windowed) + build.ps1
 scripts/download_model.py
 models/               # .pt в git не входят; скачиваются скриптом/кнопкой
 tests/test_app.py     # тесты HTTP-слоя без GPU (pytest/unittest)
@@ -176,7 +175,7 @@ start.cmd / start.sh
 .\.venv\Scripts\python.exe -m pytest -q tests
 ```
 
-Проверено вживую (Playwright + Chrome): загрузка файла через drag&drop/выбор, очередь, прогресс, отмена на 24%, повтор, результат, 13 дорожек в микшере, воспроизведение Web Audio, solo/mute, скачивание WAV/ZIP; сценарий без скачанной модели (баннер, блокировка старта) проверен на временной пустой папке моделей. На реальном `test_song.wav` (10 с) пайплайн выдаёт 12 PCM16-стэмов и `instrumental.wav` с совпадающей длительностью; сумма стэмов коррелирует с миксом ≈0.995. Окно `desktop_app.py` проверено самотестом (`python desktop_app.py --selftest`): WebView2 загружает интерфейс и видит готовый трек. Собранный exe проверен на свежей модели и на разделении `test_song.wav` (12 стэмов + instrumental).
+Проверено вживую (Playwright + Chrome): загрузка файла через drag&drop/выбор, очередь, прогресс, отмена на 24%, повтор, результат, 13 дорожек в микшере, воспроизведение Web Audio, solo/mute, скачивание WAV/ZIP; сценарий без скачанной модели (баннер, блокировка старта) проверен на временной пустой папке моделей. На реальном `test_song.wav` (10 с) пайплайн выдаёт 12 PCM16-стэмов и `instrumental.wav` с совпадающей длительностью; сумма стэмов коррелирует с миксом ≈0.995. Окно `desktop_app.py` проверено самотестом (`python desktop_app.py --selftest`): WebView2 загружает интерфейс и видит готовый трек. Onedir-сборка проверена: `DeFormer Studio.exe` (34,7 МБ + `_internal`) стартует за 1,1 с, окно открывается, разделение `test_song.wav` через встроенный worker проходит за 23,6 с (12 стэмов + instrumental). Старая onefile-сборка (2,7 ГБ, 30–90 с распаковки) в релиз не входит.
 
 ## Ограничения и заметки
 
@@ -188,4 +187,4 @@ start.cmd / start.sh
 
 ## English TL;DR
 
-DeFormer Studio is a local, offline 12-stem separator that opens as a **native desktop window** (pywebview / Edge WebView2) — no browser tab, no address or port to deal with. It has a queue, progress, cancel/rerun, a Web Audio stem mixer with solo/mute/waveforms, and WAV/ZIP downloads. It vendors Meta's DeFormer (CC-BY-NC-4.0) with a memory-chunking patch: DeFormer-S peaks at 4.6 GB VRAM and DeFormer-M at 7.36 GB, so both fit a 12 GB RTX 3060. Install PyTorch (CUDA build), `pip install -r requirements.txt` (includes pywebview), download a model with `python scripts/download_model.py s`, and double-click `start.cmd`. Our own code is MIT; DeFormer code and weights remain CC-BY-NC-4.0. No G-Labs code or assets are used.
+DeFormer Studio is a local, offline 12-stem separator that opens as a **native desktop window** (pywebview / Edge WebView2) — no browser tab, no address or port to deal with. It has a queue, progress, cancel/rerun, a Web Audio stem mixer with solo/mute/waveforms, and WAV/ZIP downloads. It vendors Meta's DeFormer (CC-BY-NC-4.0) with a memory-chunking patch: DeFormer-S peaks at 4.6 GB VRAM and DeFormer-M at 7.36 GB, so both fit a 12 GB RTX 3060. Install PyTorch (CUDA build), `pip install -r requirements.txt` (includes pywebview), download a model with `python scripts/download_model.py s`, and double-click `start.cmd`; or use the PyInstaller **onedir** build (`packaging\build.ps1` → `dist\DeFormer Studio\DeFormer Studio.exe`, 34.7 MB launcher + `_internal` shared libraries, ~1 s startup). Our own code is MIT; DeFormer code and weights remain CC-BY-NC-4.0. No G-Labs code or assets are used.

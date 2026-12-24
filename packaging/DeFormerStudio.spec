@@ -1,5 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
-# PyInstaller onefile spec: dist/DeFormer Studio.exe — single windowed executable.
+# PyInstaller onedir spec: dist/DeFormer Studio/DeFormer Studio.exe + _internal/
+# (small windowed launcher exe; shared Python/PyTorch/CUDA libraries live next to it).
 from pathlib import Path
 import os
 from PyInstaller.utils.hooks import collect_all
@@ -73,18 +74,15 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz,
     a.scripts,
-    a.binaries,
-    a.datas,
     [],
+    exclude_binaries=True,
     name="DeFormer Studio",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
     upx_exclude=[],
-    # Never use %TEMP%: on this machine it fails ("Could not create temporary directory!").
-    # Relative to the exe's working directory, so it works for any user without symlinks.
-    runtime_tmpdir="data/tmp",
+    runtime_tmpdir=None,
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
@@ -92,4 +90,14 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon=str(ROOT / "docs" / "icon.ico"),
+)
+
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=False,
+    upx_exclude=[],
+    name="DeFormer Studio",
 )

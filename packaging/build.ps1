@@ -19,7 +19,7 @@ if (-not $haveBuildDeps) {
 }
 & $py -m PyInstaller --noconfirm --clean --distpath dist --workpath build (Join-Path $PSScriptRoot 'DeFormerStudio.spec')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-$exe = Join-Path $root 'dist\DeFormer Studio.exe'
+$exe = Join-Path $root 'dist\DeFormer Studio\DeFormer Studio.exe'
 if (Test-Path $exe) {
   & $py -c "import os; p=r'$exe'; print('Built:', p, round(os.path.getsize(p)/1024/1024,1), 'MB')"
 }
