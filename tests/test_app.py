@@ -41,7 +41,8 @@ class ApiTests(unittest.TestCase):
         app.LOG_DIR = cls.tmp / "logs"
         app.ZIP_DIR = cls.tmp / "cache"
         app.STATE_FILE = cls.tmp / "state.json"
-        app.STATE = {"selected_model": "s", "performance": "eco", "tracks": []}
+        app.STATE = {"selected_model": "s", "performance": "eco",
+                     "outputs": list(app.DEFAULT_OUTPUTS), "tracks": []}
         app.ensure_dirs()
         cls.httpd = app.Server(("127.0.0.1", 0), app.AppHandler)
         cls.port = cls.httpd.server_address[1]
@@ -93,6 +94,8 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(st["app"]["name"], "DeFormer Studio")
         self.assertEqual(st["selected_model"], "s")
         self.assertEqual(len(st["models"]), 2)
+        self.assertEqual(st["outputs"], list(app.DEFAULT_OUTPUTS))
+        self.assertEqual(len(st["output_choices"]), 13)
         status, headers, body = self.get("/")
         self.assertEqual(status, 200)
         self.assertIn("DeFormer Studio", body.decode("utf-8"))
@@ -169,6 +172,18 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.post("/api/settings", json.dumps({"performance": "eco"}).encode(),
                   {"Content-Type": "application/json"})
+        status, payload = self.post("/api/settings", json.dumps({"outputs": ["vocals", "instrumental"]}).encode(),
+                                    {"Content-Type": "application/json"})
+        self.assertEqual(status, 200)
+        st = json.loads(self.get("/api/state")[2])
+        self.assertEqual(st["outputs"], ["vocals", "instrumental"])
+        for bad in ([], ["nope"]):
+            status, payload = self.post("/api/settings", json.dumps({"outputs": bad}).encode(),
+                                        {"Content-Type": "application/json"})
+            self.assertEqual(status, 400)
+        self.assertEqual(json.loads(self.get("/api/state")[2])["outputs"], ["vocals", "instrumental"])
+        self.post("/api/settings", json.dumps({"outputs": list(app.DEFAULT_OUTPUTS)}).encode(),
+                  {"Content-Type": "application/json"})
         # no tracks -> start returns empty
         status, payload = self.post("/api/queue/start", b"{}", {"Content-Type": "application/json"})
         self.assertEqual(status, 200)
@@ -189,6 +204,10 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(app.parse_range("bytes=-10", 1000), (990, 999))
         self.assertEqual(app.parse_range("bytes=2000-", 1000), "invalid")
         self.assertIsNone(app.parse_range(None, 1000))
+        self.assertEqual(app.normalize_outputs(["instrumental", "vocals", "vocals"]),
+                         ["vocals", "instrumental"])
+        self.assertIsNone(app.normalize_outputs([]))
+        self.assertIsNone(app.normalize_outputs(["nope"]))
 
 
 if __name__ == "__main__":

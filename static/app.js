@@ -18,6 +18,7 @@
     { name: 'strings', ru: 'Струнные', en: 'Strings', color: '#38bdf8' },
   ];
   const STEM_BY_NAME = Object.fromEntries(STEMS.map(s => [s.name, s]));
+  const DEFAULT_OUTPUTS = STEMS.map(s => s.name).concat('instrumental');
 
   const I18N = {
     ru: {
@@ -34,7 +35,8 @@
       dropTitle: 'Перетащите аудио сюда',
       dropSub: 'или нажмите, чтобы выбрать файлы',
       whatYouGet: 'Что получится',
-      stemsHint: '12 стэмов DeFormer + instrumental (всё, кроме вокала)',
+      stemsHint: 'Нажмите на стэм, чтобы включить или выключить его. По умолчанию выбраны все.',
+      stemsNone: 'Выберите хотя бы один стэм',
       startQueue: 'Запустить очередь',
       stopQueue: 'Остановить',
       modelMissing: 'Веса модели ещё не скачаны.',
@@ -73,7 +75,7 @@
       remove: 'Убрать из списка',
       progress: '{p}%',
       metaReady: '{dur} · {size}',
-      metaDone: '{dur} · {size} · 12 стэмов · {elapsed} с',
+      metaDone: '{dur} · {size} · файлов: {n} · {elapsed} с',
       metaModel: '{model}',
       queueMetaIdle: 'треков: {total}',
       queueMetaActive: 'выполняется: {running} · в очереди: {queued}',
@@ -109,7 +111,8 @@
       dropTitle: 'Drop audio here',
       dropSub: 'or click to choose files',
       whatYouGet: 'What you get',
-      stemsHint: '12 DeFormer stems + instrumental (everything but vocals)',
+      stemsHint: 'Click a stem to toggle it on or off. All are selected by default.',
+      stemsNone: 'Select at least one output',
       startQueue: 'Start queue',
       stopQueue: 'Stop',
       modelMissing: 'Model weights are not downloaded yet.',
@@ -148,7 +151,7 @@
       remove: 'Remove from list',
       progress: '{p}%',
       metaReady: '{dur} · {size}',
-      metaDone: '{dur} · {size} · 12 stems · {elapsed} s',
+      metaDone: '{dur} · {size} · files: {n} · {elapsed} s',
       metaModel: '{model}',
       queueMetaIdle: 'tracks: {total}',
       queueMetaActive: 'running: {running} · queued: {queued}',
@@ -227,6 +230,7 @@
   let tracksSig = '';
   let modelOptSig = '';
   let perfSig = '';
+  let outputsSig = '';
   let lastRenderedTracks = [];
   let openTrackId = null;
   let mixer = null;
@@ -256,8 +260,19 @@
   function renderStemChips() {
     const box = $('stemChips');
     if (!box) return;
-    box.innerHTML = STEMS.map(s => `<span class="chip"><i style="background:${s.color}"></i>${esc(s[lang])}</span>`).join('')
-      + `<span class="chip extra">+ ${esc(t('instrumental'))}</span>`;
+    const selected = new Set((state && state.outputs) || DEFAULT_OUTPUTS);
+    const busy = !!(state && state.queue && (state.queue.running || state.queue.queued));
+    const sig = [...DEFAULT_OUTPUTS].filter(n => selected.has(n)).join(',') + '|' + lang + '|' + busy;
+    if (sig === outputsSig) return;
+    outputsSig = sig;
+    const title = esc(t('stemsHint'));
+    const stemButtons = STEMS.map(s => {
+      const on = selected.has(s.name);
+      return `<button type="button" class="chip${on ? ' active' : ''}" data-stem="${s.name}" aria-pressed="${on}" title="${title}" ${busy ? 'disabled' : ''}><i style="background:${s.color}"></i>${esc(s[lang])}</button>`;
+    }).join('');
+    const instOn = selected.has('instrumental');
+    const instButton = `<button type="button" class="chip extra${instOn ? ' active' : ''}" data-stem="instrumental" aria-pressed="${instOn}" title="${title}" ${busy ? 'disabled' : ''}>+ ${esc(t('instrumental'))}</button>`;
+    box.innerHTML = stemButtons + instButton;
   }
 
   // ------------------------------------------------------------------ state → UI
@@ -333,16 +348,19 @@
     }
     // disable start if nothing startable or the engine weights are not available
     const startable = (state.tracks || []).filter(tr => ['ready', 'failed', 'cancelled'].includes(tr.status)).length;
-    startBtn.disabled = startable === 0 || !modelOk;
-    startBtn.title = modelOk ? '' : t('modelNotReady');
+    const hasOutputs = (state.outputs || DEFAULT_OUTPUTS).length > 0;
+    startBtn.disabled = startable === 0 || !modelOk || !hasOutputs;
+    startBtn.title = !modelOk ? t('modelNotReady') : (!hasOutputs ? t('stemsNone') : '');
     stopBtn.disabled = !busy;
+    renderStemChips();
   }
 
   function trackSub(track) {
     const dur = track.duration != null ? fmtTime(track.duration) : '—';
     const size = fmtSize(track.size);
     if (track.status === 'done' && track.elapsed != null) {
-      return t('metaDone', { dur, size, elapsed: Number(track.elapsed).toFixed(1) })
+      const n = (track.stems ? track.stems.length : 0) + (track.instrumental ? 1 : 0);
+      return t('metaDone', { dur, size, n, elapsed: Number(track.elapsed).toFixed(1) })
         + (track.model_used ? ' · ' + track.model_used : '');
     }
     return t('metaReady', { dur, size }) + (track.model_used && track.status !== 'ready' ? ' · ' + track.model_used : '');
@@ -501,6 +519,27 @@
   }
   downloadBtn.addEventListener('click', startModelDownload);
   engineDownloadBtn.addEventListener('click', startModelDownload);
+  $('stemChips').addEventListener('click', async ev => {
+    const btn = ev.target.closest('button[data-stem]');
+    if (!btn || btn.disabled || !state) return;
+    const name = btn.dataset.stem;
+    const next = new Set(state.outputs || DEFAULT_OUTPUTS);
+    if (next.has(name)) next.delete(name); else next.add(name);
+    if (!next.size) { toast(t('stemsNone'), true); return; }
+    const prev = (state.outputs || DEFAULT_OUTPUTS).slice();
+    state.outputs = DEFAULT_OUTPUTS.filter(n => next.has(n));
+    outputsSig = '';
+    updateModelUI();
+    try {
+      await api('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ outputs: state.outputs }) });
+      await refresh();
+    } catch (err) {
+      state.outputs = prev;
+      outputsSig = '';
+      updateModelUI();
+      toast(err.message, true);
+    }
+  });
   document.querySelectorAll('.lang-switch button').forEach(b => b.addEventListener('click', async () => {
     lang = b.dataset.lang;
     localStorage.setItem('df_lang', lang);
@@ -705,7 +744,8 @@
 
   async function openResult(id) {
     const tr = (state?.tracks || []).find(x => x.id === id);
-    if (!tr || tr.status !== 'done' || !tr.stems || !tr.stems.length) return;
+    if (!tr || tr.status !== 'done') return;
+    if (!tr.instrumental && (!tr.stems || !tr.stems.length)) return;
     destroyMixer();
     openTrackId = id;
     const token = ++openToken;
@@ -725,8 +765,13 @@
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) throw new Error('Web Audio API is not supported by this browser');
       const ctx = new AC();
-      const list = [{ name: 'instrumental', url: tr.instrumental.url, peaks: tr.instrumental.peaks || [] }]
-        .concat(tr.stems.map(s => ({ name: s.name, url: s.url, peaks: s.peaks || [] })));
+      const list = [];
+      if (tr.instrumental) {
+        list.push({ name: 'instrumental', url: tr.instrumental.url, peaks: tr.instrumental.peaks || [] });
+      }
+      for (const s of tr.stems || []) {
+        list.push({ name: s.name, url: s.url, peaks: s.peaks || [] });
+      }
       const buffers = await Promise.all(list.map(async item => {
         const r = await fetch(item.url);
         if (!r.ok) throw new Error(`HTTP ${r.status} for ${item.name}`);
@@ -734,6 +779,7 @@
         return await ctx.decodeAudioData(ab);
       }));
       if (token !== openToken) { try { ctx.close(); } catch (err) {} return; }
+      const hasStems = (tr.stems || []).length > 0;
       const master = ctx.createGain();
       master.gain.value = 1;
       master.connect(ctx.destination);
@@ -746,9 +792,10 @@
         gain.connect(master);
         mixer.entries.push({
           name: item.name, url: item.url, peaks: item.peaks, buffer: buffers[i], gain,
-          vol: 1, muted: item.name === 'instrumental', solo: false, src: null,
+          vol: 1, muted: item.name === 'instrumental' && hasStems, solo: false, src: null,
         });
       });
+      $('mixerNote').classList.toggle('hidden', !hasStems);
       $('resultLoading').classList.add('hidden');
       $('mixerWrap').classList.remove('hidden');
       buildMixerRows();

@@ -41,7 +41,7 @@ LOG_DIR = DATA_DIR / "logs"
 ZIP_DIR = DATA_DIR / "cache"
 STATE_FILE = DATA_DIR / "state.json"
 MODEL_DIR = Path(os.environ.get("DEFORMER_STUDIO_MODELS", str(RUNTIME_DIR / "models")))
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 
 MODELS = {
     "s": {
@@ -59,6 +59,8 @@ MODELS = {
 }
 SOURCES = ("drums", "bass", "vocals", "piano", "ac_guitar", "e_guitar",
            "wind", "pitched_perc", "keys", "sitar", "sfx", "strings")
+OUTPUT_CHOICES = SOURCES + ("instrumental",)
+DEFAULT_OUTPUTS = list(OUTPUT_CHOICES)
 ALLOWED_EXT = {".wav", ".flac", ".mp3", ".ogg", ".aiff", ".aif", ".opus"}
 # Evaluation chunk sizes. Larger chunks = fewer kernel launches = faster, but more VRAM.
 PERF_PRESETS = {
@@ -70,7 +72,7 @@ LOCK = threading.RLock()
 JOB_QUEUE: "queue.Queue[str]" = queue.Queue()
 RUNNING: dict = {"id": None, "proc": None, "cancelled": False}
 DOWNLOADS: dict[str, dict] = {}
-STATE: dict = {"selected_model": "s", "performance": "eco", "tracks": []}
+STATE: dict = {"selected_model": "s", "performance": "eco", "outputs": list(DEFAULT_OUTPUTS), "tracks": []}
 SERVER_INFO: dict = {"url": "", "device": os.environ.get("DEFORMER_DEVICE", "auto")}
 SHUTTING_DOWN = threading.Event()
 
@@ -162,6 +164,8 @@ def public_state() -> dict:
             "selected_model": selected,
             "performance": STATE.get("performance", "eco"),
             "performance_presets": list(PERF_PRESETS.keys()),
+            "outputs": list(STATE.get("outputs", DEFAULT_OUTPUTS)),
+            "output_choices": list(OUTPUT_CHOICES),
             "tracks": tracks,
             "queue": {"running": running, "queued": queued},
         }
@@ -171,6 +175,7 @@ def persist_state() -> None:
     with LOCK:
         data = {"version": 1, "selected_model": STATE.get("selected_model", "s"),
                 "performance": STATE.get("performance", "eco"),
+                "outputs": list(STATE.get("outputs", DEFAULT_OUTPUTS)),
                 "tracks": STATE["tracks"]}
         try:
             tmp = STATE_FILE.with_suffix(".tmp")
@@ -188,6 +193,12 @@ def load_state() -> None:
         STATE["selected_model"] = data.get("selected_model", "s")
         perf = data.get("performance", "eco")
         STATE["performance"] = perf if perf in PERF_PRESETS else "eco"
+        raw_outputs = data.get("outputs")
+        if isinstance(raw_outputs, list):
+            chosen = set(x for x in raw_outputs if isinstance(x, str) and x in OUTPUT_CHOICES)
+            STATE["outputs"] = [x for x in OUTPUT_CHOICES if x in chosen] or list(DEFAULT_OUTPUTS)
+        else:
+            STATE["outputs"] = list(DEFAULT_OUTPUTS)
         tracks = data.get("tracks", [])
         for t in tracks:
             if t.get("status") in ("queued", "running"):
@@ -214,6 +225,15 @@ def safe_slug(name: str, max_len: int = 48) -> str:
     name = Path(str(name)).stem.strip()
     name = re.sub(r"[^\w.\-]+", "_", name, flags=re.UNICODE).strip("._")
     return (name or "track")[:max_len]
+
+
+def normalize_outputs(raw) -> list[str] | None:
+    """Validated, canonical-ordered selection of output names (None if empty/invalid)."""
+    if not isinstance(raw, (list, tuple)):
+        return None
+    chosen = set(x for x in raw if isinstance(x, str) and x in OUTPUT_CHOICES)
+    ordered = [x for x in OUTPUT_CHOICES if x in chosen]
+    return ordered or None
 
 
 # --------------------------------------------------------------------------- queue / worker
@@ -334,6 +354,7 @@ def dispatcher_loop() -> None:
                 model_id = STATE.get("selected_model", "s")
                 spec = MODELS.get(model_id, MODELS["s"])
                 perf = PERF_PRESETS.get(STATE.get("performance", "eco"), PERF_PRESETS["eco"])
+                outputs = list(STATE.get("outputs", DEFAULT_OUTPUTS))
                 model_path = MODEL_DIR / spec["file"]
                 if not model_path.exists() or model_path.stat().st_size < int(spec["size_bytes"] * 0.98):
                     t["status"] = "failed"
@@ -377,6 +398,7 @@ def dispatcher_loop() -> None:
                 "--attn-chunk", str(perf["attn_chunk"]),
                 "--mlp-chunk", str(perf["mlp_chunk"]),
                 "--slot-chunk", str(perf["slot_chunk"]),
+                "--stems", ",".join(outputs),
                 "--events", str(events_path),
             ]
             env = os.environ.copy()
@@ -773,9 +795,16 @@ class AppHandler(BaseHTTPRequestHandler):
                             self.send_error_json(400, "unknown performance preset")
                             return
                         STATE["performance"] = perf
+                    if "outputs" in body:
+                        outputs = normalize_outputs(body.get("outputs"))
+                        if not outputs:
+                            self.send_error_json(400, "Выберите хотя бы один стэм")
+                            return
+                        STATE["outputs"] = outputs
                     persist_state()
                 self.send_json({"ok": True, "selected_model": STATE.get("selected_model", "s"),
-                                "performance": STATE.get("performance", "eco")})
+                                "performance": STATE.get("performance", "eco"),
+                                "outputs": STATE.get("outputs", DEFAULT_OUTPUTS)})
                 return
             if path == "/api/models/download":
                 mid = body.get("id") or body.get("model") or "s"

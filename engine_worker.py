@@ -75,6 +75,8 @@ def main() -> int:
     p.add_argument("--attn-chunk", type=int, default=32)
     p.add_argument("--mlp-chunk", type=int, default=32768)
     p.add_argument("--slot-chunk", type=int, default=4)
+    p.add_argument("--stems", default=None,
+                   help="comma-separated outputs to write (default: all 12 stems + instrumental)")
     p.add_argument("--events", default=None, help=argparse.SUPPRESS)
     args = p.parse_args()
     global EVENTS_PATH
@@ -84,6 +86,13 @@ def main() -> int:
     job = {"model": Path(args.model).name}
     try:
         from deformer import Separator, load_model, read_audio
+
+        requested = set((args.stems or "").split(",")) if args.stems else set(SOURCES) | {"instrumental"}
+        requested = {x.strip() for x in requested if x.strip() in set(SOURCES) | {"instrumental"}}
+        write_sources = [name for name in SOURCES if name in requested]
+        want_inst = "instrumental" in requested
+        if not write_sources and not want_inst:
+            raise ValueError("Не выбрано ни одного стэма")
 
         emit(type="progress", stage="loading_model", progress=0.0)
         if args.device == "auto":
@@ -124,26 +133,31 @@ def main() -> int:
         outdir.mkdir(parents=True, exist_ok=True)
 
         stems_meta = []
-        for idx, name in enumerate(SOURCES):
+        total_writes = len(write_sources) + (1 if want_inst else 0)
+        for idx, name in enumerate(write_sources):
             sig = out[name]
-            emit(type="progress", stage="writing", progress=0.90 + 0.08 * idx / (len(SOURCES) + 1))
+            emit(type="progress", stage="writing", progress=0.90 + 0.08 * idx / total_writes)
             path = outdir / f"{name}.wav"
             write_stem(path, sig, sr)
             stems_meta.append({"name": name, "file": path.name, "rms": round(rms_of(sig), 6),
                                "peaks": peaks_of(sig)})
 
-        # Instrumental = sum of all stems except the lead vocal (the mixture is additive in DeMix).
-        inst = None
-        for name in SOURCES:
-            if name == "vocals":
-                continue
-            part = out[name]
-            inst = part.clone() if inst is None else inst.add_(part)
-        emit(type="progress", stage="writing", progress=0.985)
-        inst_path = outdir / "instrumental.wav"
-        write_stem(inst_path, inst, sr)
-        inst_meta = {"name": "instrumental", "file": inst_path.name, "rms": round(rms_of(inst), 6),
-                     "peaks": peaks_of(inst)}
+        inst_meta = None
+        if want_inst:
+            # Instrumental = sum of all stems except the lead vocal (the mixture is additive in DeMix).
+            # It is always built from all 11 non-vocal stems, regardless of which stems are selected for export.
+            inst = None
+            for name in SOURCES:
+                if name == "vocals":
+                    continue
+                part = out[name]
+                inst = part.clone() if inst is None else inst.add_(part)
+            emit(type="progress", stage="writing",
+                 progress=0.90 + 0.08 * len(write_sources) / total_writes)
+            inst_path = outdir / "instrumental.wav"
+            write_stem(inst_path, inst, sr)
+            inst_meta = {"name": "instrumental", "file": inst_path.name, "rms": round(rms_of(inst), 6),
+                         "peaks": peaks_of(inst)}
 
         meta = {
             "source_file": Path(args.input).name,
