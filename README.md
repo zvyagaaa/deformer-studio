@@ -4,6 +4,8 @@
 
 Репозиторий: <https://github.com/zvyagaaa/deformer-studio>
 
+Промо-материалы для соцсетей: [пост RU](docs/social/post-ru.md) · [короткий EN](docs/social/post-en.md) · [картинка Kokon](docs/social/promo-kokon.jpg)
+
 > [!NOTE]
 > **Это не вирус и не майнер.** Исходники полностью открыты в этом репозитории, exe собирается из них
 > командой `packaging\build.ps1`. Интернет приложению нужен только для скачивания весов DeFormer
