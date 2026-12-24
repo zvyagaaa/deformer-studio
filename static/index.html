@@ -62,6 +62,11 @@
       <section class="card model-card">
         <div class="model-head"><h2 id="modelName">DeFormer-S</h2><span id="modelParams" class="badge"></span></div>
         <p id="modelDesc" class="model-desc"></p>
+        <label class="perf-pick">
+          <span data-i18n="gpuMode">Скорость GPU</span>
+          <select id="perfSelect"></select>
+        </label>
+        <p id="perfHint" class="hint perf-hint"></p>
         <div id="modelDownload" class="download-box hidden">
           <p data-i18n="modelMissing">Веса модели ещё не скачаны.</p>
           <button id="downloadBtn" class="btn soft" type="button"></button>
@@ -76,6 +81,13 @@
       <div class="section-head">
         <h2 data-i18n="queueTitle">Очередь</h2>
         <span id="queueMeta" class="queue-meta"></span>
+      </div>
+      <div id="engineBanner" class="engine-banner hidden">
+        <div class="engine-banner-text">
+          <strong data-i18n="engineNotLoaded">Движок DeFormer ещё не загружен</strong>
+          <span data-i18n="engineNotLoadedText">Для первого запуска скачайте веса модели — один раз. Без них разделение не начнётся.</span>
+        </div>
+        <button id="engineDownloadBtn" class="btn soft" type="button"></button>
       </div>
       <div id="tracks" class="tracks"></div>
       <div id="empty" class="empty">

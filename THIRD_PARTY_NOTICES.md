@@ -59,6 +59,8 @@ not decompiled or reused in this project.
   `soundfile` wheel)
 - pywebview (with pythonnet / clr-loader) — BSD-3-Clause, <https://github.com/r0x0r/pywebview>;
   uses Microsoft Edge WebView2 runtime already present on Windows 11
+- PyInstaller — GPL-2.0-or-later with a bootloader exception (build tool only)
+- Pillow — HPND (used for the app icon)
 - pytest (dev only) — MIT
 
 ## Audio used for screenshots

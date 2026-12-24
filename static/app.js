@@ -23,6 +23,13 @@
     ru: {
       tagline: '12 стэмов из одной песни — локально',
       modelLabel: 'Модель',
+      gpuMode: 'Профиль GPU',
+      perf_eco: 'Экономно · 4.6 ГБ',
+      perf_fast: 'Крупные чанки · ≈5.8 ГБ',
+      perf_hint_eco: 'Пик DeFormer-S ≈4.6 ГБ, DeFormer-M ≈7.4 ГБ (плюс ~0.4 ГБ на систему).',
+      perf_hint_fast: 'Больше VRAM, но на RTX 3060 скорость почти та же. Применится к следующему треку.',
+      engineNotLoaded: 'Движок DeFormer ещё не загружен',
+      engineNotLoadedText: 'Для первого запуска скачайте веса модели — один раз (184 МБ). Без них разделение не начнётся.',
       addTitle: 'Добавить треки',
       dropTitle: 'Перетащите аудио сюда',
       dropSub: 'или нажмите, чтобы выбрать файлы',
@@ -91,6 +98,13 @@
     en: {
       tagline: '12 stems from one song — locally',
       modelLabel: 'Model',
+      gpuMode: 'GPU profile',
+      perf_eco: 'Economy · 4.6 GB',
+      perf_fast: 'Large chunks · ≈5.8 GB',
+      perf_hint_eco: 'Peak DeFormer-S ≈4.6 GB, DeFormer-M ≈7.4 GB (plus ~0.4 GB for the system).',
+      perf_hint_fast: 'More VRAM, but on an RTX 3060 speed is about the same. Applies to the next track.',
+      engineNotLoaded: 'DeFormer engine is not loaded yet',
+      engineNotLoadedText: 'On first launch download the model weights once (184 MB). Without them separation cannot start.',
       addTitle: 'Add tracks',
       dropTitle: 'Drop audio here',
       dropSub: 'or click to choose files',
@@ -203,6 +217,8 @@
   const modelName = $('modelName'), modelParams = $('modelParams'), modelDesc = $('modelDesc');
   const modelDownload = $('modelDownload'), downloadBtn = $('downloadBtn');
   const downloadProgress = $('downloadProgress'), downloadStatus = $('downloadStatus');
+  const perfSelect = $('perfSelect'), perfHint = $('perfHint');
+  const engineBanner = $('engineBanner'), engineDownloadBtn = $('engineDownloadBtn');
   const startBtn = $('startBtn'), stopBtn = $('stopBtn');
   const dropzone = $('dropzone'), fileInput = $('fileInput'), uploading = $('uploading'), uploadingText = $('uploadingText');
   const modal = $('resultModal');
@@ -210,6 +226,7 @@
   let state = null;
   let tracksSig = '';
   let modelOptSig = '';
+  let perfSig = '';
   let lastRenderedTracks = [];
   let openTrackId = null;
   let mixer = null;
@@ -275,6 +292,17 @@
     modelName.textContent = m.name;
     modelParams.textContent = `${m.params} · ${lang === 'ru' ? m.vram : m.vram.replace('ГБ', 'GB')}`;
     modelDesc.textContent = t(`model_${m.id}_note`);
+    const perf = state.performance || 'eco';
+    const presets = state.performance_presets || ['eco', 'fast'];
+    const perfKey = presets.join('|') + '|' + perf + '|' + lang;
+    if (perfKey !== perfSig) {
+      perfSig = perfKey;
+      perfSelect.innerHTML = presets.map(id => `<option value="${id}">${esc(t('perf_' + id))}</option>`).join('');
+    }
+    perfSelect.value = perf;
+    perfHint.textContent = t('perf_hint_' + perf);
+    const busy = !!(state.queue && (state.queue.running || state.queue.queued));
+    perfSelect.disabled = busy;
     const dl = m.download;
     if (!m.available || dl) {
       modelDownload.classList.remove('hidden');
@@ -294,10 +322,20 @@
     } else {
       modelDownload.classList.add('hidden');
     }
-    // disable start if nothing startable
+    const modelOk = !!m.available;
+    engineBanner.classList.toggle('hidden', modelOk);
+    if (!modelOk) {
+      const downloadingNow = !!(dl && dl.status === 'downloading');
+      engineDownloadBtn.disabled = downloadingNow;
+      engineDownloadBtn.textContent = downloadingNow
+        ? t('downloadingModel', { p: Math.round((dl.progress || 0) * 100) })
+        : t('downloadModel', { name: m.name, size: Math.round(m.size_mb) });
+    }
+    // disable start if nothing startable or the engine weights are not available
     const startable = (state.tracks || []).filter(tr => ['ready', 'failed', 'cancelled'].includes(tr.status)).length;
-    startBtn.disabled = startable === 0;
-    stopBtn.disabled = !(state.queue && (state.queue.running || state.queue.queued));
+    startBtn.disabled = startable === 0 || !modelOk;
+    startBtn.title = modelOk ? '' : t('modelNotReady');
+    stopBtn.disabled = !busy;
   }
 
   function trackSub(track) {
@@ -448,13 +486,21 @@
       await refresh();
     } catch (err) { toast(err.message, true); }
   });
-  downloadBtn.addEventListener('click', async () => {
+  perfSelect.addEventListener('change', async () => {
     try {
-      const m = modelById(state.selected_model);
-      await api('/api/models/download', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: m ? m.id : state.selected_model }) });
+      await api('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ performance: perfSelect.value }) });
       await refresh();
     } catch (err) { toast(err.message, true); }
   });
+  async function startModelDownload() {
+    try {
+      const m = modelById(state && state.selected_model);
+      await api('/api/models/download', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: m ? m.id : state.selected_model }) });
+      await refresh();
+    } catch (err) { toast(err.message, true); }
+  }
+  downloadBtn.addEventListener('click', startModelDownload);
+  engineDownloadBtn.addEventListener('click', startModelDownload);
   document.querySelectorAll('.lang-switch button').forEach(b => b.addEventListener('click', async () => {
     lang = b.dataset.lang;
     localStorage.setItem('df_lang', lang);

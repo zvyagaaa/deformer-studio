@@ -41,7 +41,7 @@ class ApiTests(unittest.TestCase):
         app.LOG_DIR = cls.tmp / "logs"
         app.ZIP_DIR = cls.tmp / "cache"
         app.STATE_FILE = cls.tmp / "state.json"
-        app.STATE = {"selected_model": "s", "tracks": []}
+        app.STATE = {"selected_model": "s", "performance": "eco", "tracks": []}
         app.ensure_dirs()
         cls.httpd = app.Server(("127.0.0.1", 0), app.AppHandler)
         cls.port = cls.httpd.server_address[1]
@@ -160,6 +160,15 @@ class ApiTests(unittest.TestCase):
         status, payload = self.post("/api/settings", json.dumps({"model": "nope"}).encode(),
                                     {"Content-Type": "application/json"})
         self.assertEqual(status, 400)
+        status, payload = self.post("/api/settings", json.dumps({"performance": "fast"}).encode(),
+                                    {"Content-Type": "application/json"})
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(self.get("/api/state")[2])["performance"], "fast")
+        status, payload = self.post("/api/settings", json.dumps({"performance": "nope"}).encode(),
+                                    {"Content-Type": "application/json"})
+        self.assertEqual(status, 400)
+        self.post("/api/settings", json.dumps({"performance": "eco"}).encode(),
+                  {"Content-Type": "application/json"})
         # no tracks -> start returns empty
         status, payload = self.post("/api/queue/start", b"{}", {"Content-Type": "application/json"})
         self.assertEqual(status, 200)

@@ -14,7 +14,9 @@ import traceback
 from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent
-sys.path.insert(0, str(APP_DIR / "vendor" / "deformer"))
+if not getattr(sys, "frozen", False):
+    # In a PyInstaller build the vendored package is bundled as a regular module.
+    sys.path.insert(0, str(APP_DIR / "vendor" / "deformer"))
 
 import numpy as np  # noqa: E402
 import soundfile as sf  # noqa: E402
@@ -23,10 +25,21 @@ import torch  # noqa: E402
 SOURCES = ("drums", "bass", "vocals", "piano", "ac_guitar", "e_guitar",
            "wind", "pitched_perc", "keys", "sitar", "sfx", "strings")
 PEAK_BINS = 96
+EVENTS_PATH: str | None = None
 
 
 def emit(**event) -> None:
-    print(json.dumps(event, ensure_ascii=False), flush=True)
+    line = json.dumps(event, ensure_ascii=False)
+    if EVENTS_PATH:
+        try:
+            with open(EVENTS_PATH, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
+    try:
+        print(line, flush=True)
+    except Exception:  # noqa: BLE001 - a windowed frozen exe has no console
+        pass
 
 
 def peaks_of(sig: torch.Tensor) -> list[float]:
@@ -62,7 +75,10 @@ def main() -> int:
     p.add_argument("--attn-chunk", type=int, default=32)
     p.add_argument("--mlp-chunk", type=int, default=32768)
     p.add_argument("--slot-chunk", type=int, default=4)
+    p.add_argument("--events", default=None, help=argparse.SUPPRESS)
     args = p.parse_args()
+    global EVENTS_PATH
+    EVENTS_PATH = args.events
 
     t0 = time.time()
     job = {"model": Path(args.model).name}

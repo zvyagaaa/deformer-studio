@@ -28,15 +28,20 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 APP_DIR = Path(__file__).resolve().parent
-STATIC_DIR = APP_DIR / "static"
-DATA_DIR = Path(os.environ.get("DEFORMER_STUDIO_DATA", str(APP_DIR / "data")))
+FROZEN = bool(getattr(sys, "frozen", False))
+# In a PyInstaller onefile build code/assets live in the temporary _MEIPASS dir, while
+# user data (models, uploads, results, state) must live next to the exe so it survives.
+RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", APP_DIR))
+RUNTIME_DIR = Path(sys.executable).resolve().parent if FROZEN else APP_DIR
+STATIC_DIR = RESOURCE_DIR / "static"
+DATA_DIR = Path(os.environ.get("DEFORMER_STUDIO_DATA", str(RUNTIME_DIR / "data")))
 RESULT_ROOT = Path(os.environ.get("DEFORMER_STUDIO_OUTPUT", str(DATA_DIR / "results")))
 UPLOAD_DIR = DATA_DIR / "uploads"
 LOG_DIR = DATA_DIR / "logs"
 ZIP_DIR = DATA_DIR / "cache"
 STATE_FILE = DATA_DIR / "state.json"
-MODEL_DIR = Path(os.environ.get("DEFORMER_STUDIO_MODELS", str(APP_DIR / "models")))
-VERSION = "0.2.1"
+MODEL_DIR = Path(os.environ.get("DEFORMER_STUDIO_MODELS", str(RUNTIME_DIR / "models")))
+VERSION = "0.3.0"
 
 MODELS = {
     "s": {
@@ -55,18 +60,26 @@ MODELS = {
 SOURCES = ("drums", "bass", "vocals", "piano", "ac_guitar", "e_guitar",
            "wind", "pitched_perc", "keys", "sitar", "sfx", "strings")
 ALLOWED_EXT = {".wav", ".flac", ".mp3", ".ogg", ".aiff", ".aif", ".opus"}
+# Evaluation chunk sizes. Larger chunks = fewer kernel launches = faster, but more VRAM.
+PERF_PRESETS = {
+    "eco": {"attn_chunk": 32, "mlp_chunk": 32768, "slot_chunk": 4},
+    "fast": {"attn_chunk": 64, "mlp_chunk": 65536, "slot_chunk": 6},
+}
 
 LOCK = threading.RLock()
 JOB_QUEUE: "queue.Queue[str]" = queue.Queue()
 RUNNING: dict = {"id": None, "proc": None, "cancelled": False}
 DOWNLOADS: dict[str, dict] = {}
-STATE: dict = {"selected_model": "s", "tracks": []}
+STATE: dict = {"selected_model": "s", "performance": "eco", "tracks": []}
 SERVER_INFO: dict = {"url": "", "device": os.environ.get("DEFORMER_DEVICE", "auto")}
 SHUTTING_DOWN = threading.Event()
 
 
 def log(*args) -> None:
-    print("[deformer-studio]", *args, flush=True)
+    try:
+        print("[deformer-studio]", *args, flush=True)
+    except Exception:  # noqa: BLE001 - windowed exe has no console (stdout is None)
+        pass
 
 
 def ensure_dirs() -> None:
@@ -147,6 +160,8 @@ def public_state() -> dict:
             },
             "models": models,
             "selected_model": selected,
+            "performance": STATE.get("performance", "eco"),
+            "performance_presets": list(PERF_PRESETS.keys()),
             "tracks": tracks,
             "queue": {"running": running, "queued": queued},
         }
@@ -155,6 +170,7 @@ def public_state() -> dict:
 def persist_state() -> None:
     with LOCK:
         data = {"version": 1, "selected_model": STATE.get("selected_model", "s"),
+                "performance": STATE.get("performance", "eco"),
                 "tracks": STATE["tracks"]}
         try:
             tmp = STATE_FILE.with_suffix(".tmp")
@@ -170,6 +186,8 @@ def load_state() -> None:
     try:
         data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
         STATE["selected_model"] = data.get("selected_model", "s")
+        perf = data.get("performance", "eco")
+        STATE["performance"] = perf if perf in PERF_PRESETS else "eco"
         tracks = data.get("tracks", [])
         for t in tracks:
             if t.get("status") in ("queued", "running"):
@@ -315,11 +333,12 @@ def dispatcher_loop() -> None:
                     continue
                 model_id = STATE.get("selected_model", "s")
                 spec = MODELS.get(model_id, MODELS["s"])
+                perf = PERF_PRESETS.get(STATE.get("performance", "eco"), PERF_PRESETS["eco"])
                 model_path = MODEL_DIR / spec["file"]
                 if not model_path.exists() or model_path.stat().st_size < int(spec["size_bytes"] * 0.98):
                     t["status"] = "failed"
                     t["stage"] = "failed"
-                    t["error"] = f"Модель {spec['name']} не скачана — нажмите «Скачать» в шапке"
+                    t["error"] = f"Модель {spec['name']} не скачана — нажмите «Скачать» в блоке модели слева"
                     persist_state()
                     continue
                 outdir = RESULT_ROOT / f"{tid}_{safe_slug(t['name'])}"
@@ -342,40 +361,83 @@ def dispatcher_loop() -> None:
             shutil.rmtree(outdir, ignore_errors=True)
             outdir.mkdir(parents=True, exist_ok=True)
 
-            cmd = [
-                sys.executable, "-u", str(APP_DIR / "engine_worker.py"),
+            if FROZEN:
+                worker_cmd = [sys.executable, "--engine-worker"]
+            else:
+                worker_cmd = [sys.executable, "-u", str(APP_DIR / "engine_worker.py")]
+            events_path = LOG_DIR / f"job_{tid}.events.jsonl"
+            try:
+                events_path.unlink()
+            except OSError:
+                pass
+            cmd = worker_cmd + [
                 "--model", str(model_path), "--input", str(input_path),
                 "--outdir", str(outdir), "--device", SERVER_INFO["device"],
-                "--overlap", "0.5", "--attn-chunk", "32", "--mlp-chunk", "32768",
-                "--slot-chunk", "4",
+                "--overlap", "0.5",
+                "--attn-chunk", str(perf["attn_chunk"]),
+                "--mlp-chunk", str(perf["mlp_chunk"]),
+                "--slot-chunk", str(perf["slot_chunk"]),
+                "--events", str(events_path),
             ]
             env = os.environ.copy()
             env["PYTHONUNBUFFERED"] = "1"
             env["PYTHONIOENCODING"] = "utf-8"
             done_payload = None
             error_msg = None
+
+            def handle_event_line(raw: bytes) -> None:
+                nonlocal done_payload, error_msg
+                raw = raw.strip()
+                if not raw:
+                    return
+                try:
+                    ev = json.loads(raw.decode("utf-8", "replace"))
+                except Exception:  # noqa: BLE001
+                    return
+                et = ev.get("type")
+                if et == "progress":
+                    _update_progress(tid, ev)
+                elif et == "done":
+                    done_payload = ev
+                elif et == "error":
+                    error_msg = ev.get("message") or "Ошибка разделения"
+
             with open(log_path, "wb") as logf:
-                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=logf, env=env,
-                                        cwd=str(APP_DIR), text=True, encoding="utf-8",
-                                        errors="replace")
+                # Events go through a file, not stdout: a windowed (console=False) PyInstaller
+                # exe has no stdout, and this works for both dev and frozen builds.
+                proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=logf, env=env,
+                                        cwd=str(RUNTIME_DIR))
                 with LOCK:
                     RUNNING["proc"] = proc
-                assert proc.stdout is not None
-                for line in proc.stdout:
-                    line = line.strip()
-                    if not line.startswith("{"):
-                        continue
-                    try:
-                        ev = json.loads(line)
-                    except Exception:  # noqa: BLE001
-                        continue
-                    et = ev.get("type")
-                    if et == "progress":
-                        _update_progress(tid, ev)
-                    elif et == "done":
-                        done_payload = ev
-                    elif et == "error":
-                        error_msg = ev.get("message") or "Ошибка разделения"
+                pos = 0
+                pending = b""
+                while True:
+                    if events_path.exists():
+                        try:
+                            with open(events_path, "rb") as ef:
+                                ef.seek(pos)
+                                chunk = ef.read()
+                                pos = ef.tell()
+                        except OSError:
+                            chunk = b""
+                        if chunk:
+                            pending += chunk
+                            while b"\n" in pending:
+                                raw, pending = pending.split(b"\n", 1)
+                                handle_event_line(raw)
+                    if proc.poll() is not None:
+                        # final drain after the process exited
+                        time.sleep(0.05)
+                        try:
+                            with open(events_path, "rb") as ef:
+                                ef.seek(pos)
+                                pending += ef.read()
+                        except OSError:
+                            pass
+                        for raw in pending.split(b"\n"):
+                            handle_event_line(raw)
+                        break
+                    time.sleep(0.12)
                 rc = proc.wait()
 
             with LOCK:
@@ -698,14 +760,22 @@ class AppHandler(BaseHTTPRequestHandler):
                     self.send_json({"ok": True})
                 return
             if path == "/api/settings":
-                mid = body.get("model")
-                if mid not in MODELS:
-                    self.send_error_json(400, "unknown model")
-                    return
                 with LOCK:
-                    STATE["selected_model"] = mid
+                    if "model" in body:
+                        mid = body.get("model")
+                        if mid not in MODELS:
+                            self.send_error_json(400, "unknown model")
+                            return
+                        STATE["selected_model"] = mid
+                    if "performance" in body:
+                        perf = body.get("performance")
+                        if perf not in PERF_PRESETS:
+                            self.send_error_json(400, "unknown performance preset")
+                            return
+                        STATE["performance"] = perf
                     persist_state()
-                self.send_json({"ok": True, "selected_model": mid})
+                self.send_json({"ok": True, "selected_model": STATE.get("selected_model", "s"),
+                                "performance": STATE.get("performance", "eco")})
                 return
             if path == "/api/models/download":
                 mid = body.get("id") or body.get("model") or "s"

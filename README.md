@@ -20,6 +20,7 @@
 - **Две модели**: DeFormer-S (46M, по умолчанию, ~4.6 ГБ VRAM) и DeFormer-M (152.5M, качество выше, ~7.4 ГБ VRAM). Модели скачиваются кнопкой из интерфейса или скриптом, с проверкой SHA-256.
 - **Интерфейс**: русский и английский, тёмная тема, адаптивная вёрстка; всё работает офлайн, без CDN и сборщика фронтенда.
 - **Десктопное приложение**: отдельное нативное окно (pywebview + Edge WebView2), а не вкладка браузера. Никаких адресов и портов выбирать не нужно; `start.cmd` открывает окно и всё.
+- **Один `DeFormer Studio.exe`**: PyInstaller onefile-сборка без консоли и без cmd — двойной клик по exe открывает то же окно. Внутри уже Python, PyTorch, звук и WebView2-обвязка.
 - **Только то, что нужно**: разделение на дорожки. MIDI, аккорды, ноты, обложки и т. п. в проект не входят.
 
 ## Быстрый старт (Windows)
@@ -50,6 +51,23 @@ start.cmd
 Если обновляетесь с v0.1.0, доустановите зависимость окна: `.\.venv\Scripts\python.exe -m pip install -r requirements.txt` (там появился `pywebview`).
 Вручную модели кладутся в `models/deformer_s.pt` / `models/deformer_m.pt`.
 
+### Один exe (Windows)
+
+Готовая сборка: `dist\DeFormer Studio.exe` (~2.8 ГБ, single-file, без консольного окна). Запускается двойным кликом, как обычная программа: `cmd`/PowerShell не нужны.
+
+- При первом запуске exe распаковывается в `data\tmp` рядом с собой (30–60 с на этом диске, потом быстрее); это не `%TEMP%` — на этой машине он не работает для PyInstaller.
+- Веса моделей и результаты живут рядом с exe: положите `deformer_s.pt` в `models\` (или нажмите «Скачать» в приложении). Всё остальное уже внутри exe.
+- Если exe перенести в другую папку, он создаст там свои `data\` и `models\`. Для переноса прогресса/моделей просто скопируйте эти папки рядом.
+- В сборке учтены две особенности Windows: pythonnet .NET-загрузчик не читает `Python.Runtime.dll` из пути с кириллицей (runtime при старте копируется в ASCII-папку `C:\ProgramData\DeFormerStudio`, если путь не ASCII) и PyTorch требует свежий MSVC runtime (берётся из System32 вместо старого из JDK на PATH).
+
+Пересобрать самому (нужны `requirements.txt` + `requirements-build.txt`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File packaging\build.ps1
+```
+
+Скрипт чистит PATH от JDK, запускает PyInstaller со spec-файлом `packaging\DeFormerStudio.spec` и кладёт результат в `dist\DeFormer Studio.exe`.
+
 Linux/macOS:
 
 ```bash
@@ -67,6 +85,10 @@ python scripts/download_model.py s
 3. Когда трек готов — **«Открыть результат»**: можно послушать дорожки в микшере, замьютить/соло, скачать отдельный WAV или весь ZIP, открыть папку с результатами.
 
 Поддерживаемые входные форматы: WAV, FLAC, MP3, OGG, OPUS, AIFF (через `soundfile`/libsndfile). Выход: 12 стэмов + `instrumental.wav`, WAV PCM16, частота и число каналов как у исходника.
+
+Первый запуск без весов: в очереди появляется баннер **«Движок DeFormer ещё не загружен»** с кнопкой скачать выбранную модель в 1 клик; «Запустить очередь» заблокирована до загрузки весов.
+
+![Первый запуск без весов](docs/screenshot-no-model.png)
 
 ### Окно приложения
 
@@ -100,7 +122,9 @@ python scripts/download_model.py s
 | `deformer_s.pt` (46M) | **4.61 ГБ** | ~19 с чистого инференса / ~22 с вместе с загрузкой модели и записью |
 | `deformer_m.pt` (152.5M) | **7.36 ГБ** | ~50 с |
 
-Проверка эквивалентности: CPU-тесты подтверждают точное совпадение чанкованного и полного прохода; на GPU отличия только на уровне bf16-округления (≈0.7% relRMS для MLP-чанкинга, внимание и slot-чанкинг — точны). В приложении всегда включены `--attn-chunk 32 --mlp-chunk 32768 --slot-chunk 4` и `batch_size=1`.
+Проверка эквивалентности: CPU-тесты подтверждают точное совпадение чанкованного и полного прохода; на GPU отличия только на уровне bf16-округления (≈0.7% relRMS для MLP-чанкинга, внимание и slot-чанкинг — точны).
+
+В блоке модели есть переключатель **«Профиль GPU»**: «Экономно · 4.6 ГБ» (по умолчанию: `--attn-chunk 32 --mlp-chunk 32768 --slot-chunk 4`) и «Крупные чанки · ≈5.8 ГБ». На RTX 3060 крупные чанки **не быстрее** (19.6 с против 18.9 с на 10 с) — упирается в саму GPU, а не в переключения; поэтому по умолчанию экономный профиль. `batch_size=1`. Наблюдаемые 6.4 ГБ в `nvidia-smi` — это пик S (4.6 ГБ) + резерв аллокатора + ~0.4 ГБ система/браузер/проводник. Хотите больше качества за больший объём — выберите DeFormer-M (~7.4 ГБ).
 
 Важно про память: GPU-пик ограничен, но CPU-RAM растёт с длительностью трека — все 12 стэмов собираются в памяти перед записью (для 3–4 минут это порядка 1–1.5 ГБ, для 10 минут — несколько ГБ). Для очень длинных треков лучше резать на части.
 
@@ -112,11 +136,13 @@ desktop_app.py        # нативное окно приложения (pywebvie
 engine_worker.py      # отдельный процесс: DeFormer -> 12 WAV + instrumental + метаданные
 static/               # SPA без сборки: index.html, styles.css, app.js, favicon.svg
 vendor/deformer/      # DeFormer (CC-BY-NC-4.0) с патчем памяти; см. THIRD_PARTY_NOTICES.md
+packaging/            # PyInstaller spec (onefile, windowed) + build.ps1
 scripts/download_model.py
 models/               # .pt в git не входят; скачиваются скриптом/кнопкой
 tests/test_app.py     # тесты HTTP-слоя без GPU (pytest/unittest)
 data/                 # рабочее: загрузки, результаты, состояние, логи (gitignored)
 docs/                 # скриншоты
+requirements-build.txt # pyinstaller + pillow (только для сборки exe)
 start.cmd / start.sh
 ```
 
@@ -127,7 +153,7 @@ start.cmd / start.sh
 - `DELETE /api/tracks/<id>`, `POST /api/tracks/<id>/cancel|rerun|open-folder`;
 - `POST /api/queue/start` `{ids?: [...]}`, `POST /api/queue/stop`;
 - `GET /api/tracks/<id>/audio`, `GET /api/tracks/<id>/stems/<name>`, `GET /api/tracks/<id>/download.zip`;
-- `POST /api/settings` `{model: "s"|"m"}`, `POST /api/models/download` `{id}`.
+- `POST /api/settings` `{model: "s"|"m", performance?: "eco"|"fast"}`, `POST /api/models/download` `{id}`.
 
 Вручную открывать эти адреса ничего не нужно — ими пользуется само окно. Сервер слушает только `127.0.0.1` на случайном/свободном порту.
 
@@ -137,7 +163,7 @@ start.cmd / start.sh
 .\.venv\Scripts\python.exe -m pytest -q tests
 ```
 
-Проверено вживую (Playwright + Chrome): загрузка файла через drag&drop/выбор, очередь, прогресс, отмена на 24%, повтор, результат, 13 дорожек в микшере, воспроизведение Web Audio, solo/mute, скачивание WAV/ZIP. На реальном `test_song.wav` (10 с) пайплайн выдаёт 12 PCM16-стэмов и `instrumental.wav` с совпадающей длительностью; сумма стэмов коррелирует с миксом ≈0.995. Окно `desktop_app.py` проверено самотестом (`python desktop_app.py --selftest`): WebView2 загружает интерфейс и видит готовый трек.
+Проверено вживую (Playwright + Chrome): загрузка файла через drag&drop/выбор, очередь, прогресс, отмена на 24%, повтор, результат, 13 дорожек в микшере, воспроизведение Web Audio, solo/mute, скачивание WAV/ZIP; сценарий без скачанной модели (баннер, блокировка старта) проверен на временной пустой папке моделей. На реальном `test_song.wav` (10 с) пайплайн выдаёт 12 PCM16-стэмов и `instrumental.wav` с совпадающей длительностью; сумма стэмов коррелирует с миксом ≈0.995. Окно `desktop_app.py` проверено самотестом (`python desktop_app.py --selftest`): WebView2 загружает интерфейс и видит готовый трек. Собранный exe проверен на свежей модели и на разделении `test_song.wav` (12 стэмов + instrumental).
 
 ## Ограничения и заметки
 
