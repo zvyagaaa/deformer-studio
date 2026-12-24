@@ -11,3 +11,5 @@
 Первая версия (инструменты в ряд) забракована; во второй все инструменты выходят из одного золотого потока.
 
 Ссылки: [GitHub](https://github.com/zvyagaaa/deformer-studio) · [релиз v0.4.0](https://github.com/zvyagaaa/deformer-studio/releases/tag/v0.4.0) · [Telegram-канал](https://t.me/zvyagaaach)
+
+Опубликовано: [Telegram-пост №15](https://t.me/zvyagaaach/15) · [промо-картинка в релизе](https://github.com/zvyagaaa/deformer-studio/releases/download/v0.4.0/promo-kokon.jpg)
