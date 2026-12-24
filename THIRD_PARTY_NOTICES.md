@@ -57,6 +57,8 @@ not decompiled or reused in this project.
 - NumPy — BSD-3-Clause
 - soundfile + libsndfile — BSD-3-Clause / LGPL-2.1 (libsndfile is dynamically bundled by the
   `soundfile` wheel)
+- pywebview (with pythonnet / clr-loader) — BSD-3-Clause, <https://github.com/r0x0r/pywebview>;
+  uses Microsoft Edge WebView2 runtime already present on Windows 11
 - pytest (dev only) — MIT
 
 ## Audio used for screenshots

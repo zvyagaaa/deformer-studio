@@ -36,7 +36,7 @@ LOG_DIR = DATA_DIR / "logs"
 ZIP_DIR = DATA_DIR / "cache"
 STATE_FILE = DATA_DIR / "state.json"
 MODEL_DIR = Path(os.environ.get("DEFORMER_STUDIO_MODELS", str(APP_DIR / "models")))
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 MODELS = {
     "s": {

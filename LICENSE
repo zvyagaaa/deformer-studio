@@ -20,7 +20,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Note: this license covers DeFormer Studio's own code (app.py, engine_worker.py,
-static/, scripts/, tests/, docs). The vendored DeFormer package in
+Note: this license covers DeFormer Studio's own code (app.py, desktop_app.py,
+engine_worker.py, static/, scripts/, tests/, docs). The vendored DeFormer package in
 vendor/deformer and the DeFormer model weights are licensed separately under
 CC-BY-NC-4.0 — see THIRD_PARTY_NOTICES.md.

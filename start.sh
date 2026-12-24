@@ -6,4 +6,4 @@ if [ -x ".venv/bin/python" ]; then
 else
   PY="${DEFORMER_STUDIO_PYTHON:-python3}"
 fi
-exec "$PY" app.py "$@"
+exec "$PY" desktop_app.py "$@"

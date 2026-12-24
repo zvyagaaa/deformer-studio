@@ -19,6 +19,7 @@
 - **Скачивание**: каждая дорожка — WAV PCM 16 бит, всё сразу — ZIP-архивом; кнопка «Открыть папку».
 - **Две модели**: DeFormer-S (46M, по умолчанию, ~4.6 ГБ VRAM) и DeFormer-M (152.5M, качество выше, ~7.4 ГБ VRAM). Модели скачиваются кнопкой из интерфейса или скриптом, с проверкой SHA-256.
 - **Интерфейс**: русский и английский, тёмная тема, адаптивная вёрстка; всё работает офлайн, без CDN и сборщика фронтенда.
+- **Десктопное приложение**: отдельное нативное окно (pywebview + Edge WebView2), а не вкладка браузера. Никаких адресов и портов выбирать не нужно; `start.cmd` открывает окно и всё.
 - **Только то, что нужно**: разделение на дорожки. MIDI, аккорды, ноты, обложки и т. п. в проект не входят.
 
 ## Быстрый старт (Windows)
@@ -40,19 +41,14 @@ py -3.12 -m venv .venv
 # DeFormer-M:  .\.venv\Scripts\python.exe scripts\download_model.py m
 ```
 
-Запуск:
+Запуск — **двойной клик по `start.cmd`**. Откроется своё окно DeFormer Studio (как обычная программа); браузер, адресная строка и выбор порта не нужны.
 
 ```powershell
 start.cmd
 ```
 
-или
-
-```powershell
-.\.venv\Scripts\python.exe app.py
-```
-
-Сервер поднимется на `http://127.0.0.1:8765/` (если порт занят — возьмёт следующий) и сам откроет браузер. Вручную модели кладутся в `models/deformer_s.pt` / `models/deformer_m.pt`.
+Если обновляетесь с v0.1.0, доустановите зависимость окна: `.\.venv\Scripts\python.exe -m pip install -r requirements.txt` (там появился `pywebview`).
+Вручную модели кладутся в `models/deformer_s.pt` / `models/deformer_m.pt`.
 
 Linux/macOS:
 
@@ -71,6 +67,12 @@ python scripts/download_model.py s
 3. Когда трек готов — **«Открыть результат»**: можно послушать дорожки в микшере, замьютить/соло, скачать отдельный WAV или весь ZIP, открыть папку с результатами.
 
 Поддерживаемые входные форматы: WAV, FLAC, MP3, OGG, OPUS, AIFF (через `soundfile`/libsndfile). Выход: 12 стэмов + `instrumental.wav`, WAV PCM16, частота и число каналов как у исходника.
+
+### Окно приложения
+
+`desktop_app.py` открывает нативное окно через pywebview (на Windows — Microsoft Edge WebView2, он уже есть в Windows 11). Python-ядро приложения живёт в том же процессе и общается с окном через служебный loopback-канал, который выбирается автоматически и пользователю не показывается. Закрыли окно — ядро и текущий расчёт останавливаются. Скриншоты и весь UX — те же, что были в браузерной версии v0.1.0.
+
+Для разработки/отладки всё ещё можно запустить `python app.py` (откроется браузер) — это не основной способ запуска.
 
 ### Где лежат файлы
 
@@ -106,6 +108,7 @@ python scripts/download_model.py s
 
 ```
 app.py                # HTTP-сервер (stdlib), API, очередь, состояние, отдача файлов с Range, ZIP
+desktop_app.py        # нативное окно приложения (pywebview / Edge WebView2)
 engine_worker.py      # отдельный процесс: DeFormer -> 12 WAV + instrumental + метаданные
 static/               # SPA без сборки: index.html, styles.css, app.js, favicon.svg
 vendor/deformer/      # DeFormer (CC-BY-NC-4.0) с патчем памяти; см. THIRD_PARTY_NOTICES.md
@@ -117,7 +120,7 @@ docs/                 # скриншоты
 start.cmd / start.sh
 ```
 
-### API (локальный, `127.0.0.1`)
+### Внутренний API (служебный, используется окном)
 
 - `GET /api/state` — модели, GPU, треки, очередь, прогресс скачивания;
 - `POST /api/tracks?name=<file>` — тело запроса = байты аудио;
@@ -126,13 +129,15 @@ start.cmd / start.sh
 - `GET /api/tracks/<id>/audio`, `GET /api/tracks/<id>/stems/<name>`, `GET /api/tracks/<id>/download.zip`;
 - `POST /api/settings` `{model: "s"|"m"}`, `POST /api/models/download` `{id}`.
 
+Вручную открывать эти адреса ничего не нужно — ими пользуется само окно. Сервер слушает только `127.0.0.1` на случайном/свободном порту.
+
 ## Тесты
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q tests
 ```
 
-Проверено вживую (Playwright + Chrome): загрузка файла через drag&drop/выбор, очередь, прогресс, отмена на 24%, повтор, результат, 13 дорожек в микшере, воспроизведение Web Audio, solo/mute, скачивание WAV/ZIP. На реальном `test_song.wav` (10 с) пайплайн выдаёт 12 PCM16-стэмов и `instrumental.wav` с совпадающей длительностью; сумма стэмов коррелирует с миксом ≈0.995.
+Проверено вживую (Playwright + Chrome): загрузка файла через drag&drop/выбор, очередь, прогресс, отмена на 24%, повтор, результат, 13 дорожек в микшере, воспроизведение Web Audio, solo/mute, скачивание WAV/ZIP. На реальном `test_song.wav` (10 с) пайплайн выдаёт 12 PCM16-стэмов и `instrumental.wav` с совпадающей длительностью; сумма стэмов коррелирует с миксом ≈0.995. Окно `desktop_app.py` проверено самотестом (`python desktop_app.py --selftest`): WebView2 загружает интерфейс и видит готовый трек.
 
 ## Ограничения и заметки
 
@@ -140,8 +145,8 @@ start.cmd / start.sh
 - Русский и английский интерфейс; другие языки легко добавить в `static/app.js` (объект `I18N`).
 - Одновременно выполняется один GPU-джоб (FIFO); на 12 ГБ это сделано намеренно.
 - Приложение не проверяет обновления и не обращается в сеть, кроме загрузки весов с Hugging Face по явному нажатию/скрипту.
-- **Лицензия.** Наш код (`app.py`, `engine_worker.py`, `static/`, `scripts/`, `tests/`) — MIT (см. `LICENSE`). `vendor/deformer` и веса DeFormer — **CC-BY-NC-4.0**, только некоммерческое использование, атрибуция в `THIRD_PARTY_NOTICES.md`. Веса в репозиторий не коммитятся: они скачиваются с [facebook/DeFormer](https://huggingface.co/facebook/DeFormer). Если планируете коммерческое распространение, нужно отдельное разрешение правообладателей DeFormer.
+- **Лицензия.** Наш код (`app.py`, `desktop_app.py`, `engine_worker.py`, `static/`, `scripts/`, `tests/`) — MIT (см. `LICENSE`). `vendor/deformer` и веса DeFormer — **CC-BY-NC-4.0**, только некоммерческое использование, атрибуция в `THIRD_PARTY_NOTICES.md`. Веса в репозиторий не коммитятся: они скачиваются с [facebook/DeFormer](https://huggingface.co/facebook/DeFormer). Если планируете коммерческое распространение, нужно отдельное разрешение правообладателей DeFormer.
 
 ## English TL;DR
 
-DeFormer Studio is a local, offline 12-stem separator with a small web UI (queue, progress, cancel, stem mixer with solo/mute, WAV/ZIP downloads). It vendors Meta's DeFormer (CC-BY-NC-4.0) with a memory-chunking patch: DeFormer-S peaks at 4.6 GB VRAM and DeFormer-M at 7.36 GB, so both fit a 12 GB RTX 3060. Install PyTorch (CUDA build), `pip install -r requirements.txt`, download a model with `python scripts/download_model.py s`, run `start.cmd` / `python app.py`, open `http://127.0.0.1:8765/`. Our own code is MIT; DeFormer code and weights remain CC-BY-NC-4.0. No G-Labs code or assets are used.
+DeFormer Studio is a local, offline 12-stem separator that opens as a **native desktop window** (pywebview / Edge WebView2) — no browser tab, no address or port to deal with. It has a queue, progress, cancel/rerun, a Web Audio stem mixer with solo/mute/waveforms, and WAV/ZIP downloads. It vendors Meta's DeFormer (CC-BY-NC-4.0) with a memory-chunking patch: DeFormer-S peaks at 4.6 GB VRAM and DeFormer-M at 7.36 GB, so both fit a 12 GB RTX 3060. Install PyTorch (CUDA build), `pip install -r requirements.txt` (includes pywebview), download a model with `python scripts/download_model.py s`, and double-click `start.cmd`. Our own code is MIT; DeFormer code and weights remain CC-BY-NC-4.0. No G-Labs code or assets are used.
