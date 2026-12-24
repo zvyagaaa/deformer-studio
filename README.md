@@ -2,6 +2,8 @@
 
 **Локальное разделение песни на 12 стэмов** нейросетью DeFormer — с очередью, прогрессом, встроенным микшером и скачиванием дорожек. Никаких облаков, аккаунтов и загрузки аудио наружу: всё считается на вашем компьютере.
 
+Репозиторий: <https://github.com/zvyagaaa/deformer-studio>
+
 ![DeFormer Studio — очередь](docs/screenshot-main.png)
 
 ![DeFormer Studio — плеер стэмов](docs/screenshot-result.png)
