@@ -6,6 +6,7 @@ __pycache__/
 .pytest_cache/
 build/
 dist/
+*.exe
 
 # Model weights are downloaded, never committed (184 MB / 610 MB)
 models/*.pt

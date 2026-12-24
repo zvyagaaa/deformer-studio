@@ -186,7 +186,6 @@ def main() -> int:
             "DeFormer Studio", url,
             width=1440, height=980, min_size=(1000, 680),
             background_color="#0b0e14", text_select=True, confirm_close=False,
-            icon=str(icon_path) if icon_path.exists() else None,
         )
     except Exception as exc:  # noqa: BLE001
         fatal("DeFormer Studio", f"Не удалось создать окно:\n{exc}")
@@ -223,7 +222,8 @@ def main() -> int:
         threading.Thread(target=_probe, daemon=True, name="selftest").start()
 
     try:
-        webview.start(gui="edgechromium", debug=False)
+        webview.start(gui="edgechromium", debug=False,
+                      icon=str(icon_path) if icon_path.exists() else None)
     except Exception as exc:  # noqa: BLE001
         log("webview error: " + traceback.format_exc())
         fatal("DeFormer Studio", f"Окно приложения завершилось с ошибкой:\n{exc}")
