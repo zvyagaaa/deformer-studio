@@ -1,0 +1,145 @@
+# DeFormer Studio
+
+**Локальное разделение песни на 12 стэмов** нейросетью DeFormer — с очередью, прогрессом, встроенным микшером и скачиванием дорожек. Никаких облаков, аккаунтов и загрузки аудио наружу: всё считается на вашем компьютере.
+
+![DeFormer Studio — очередь](docs/screenshot-main.png)
+
+![DeFormer Studio — плеер стэмов](docs/screenshot-result.png)
+
+> Проект написан с нуля. G-Labs Music Forge вдохновил только идеей интерфейса «очередь → результат»; её код и ассеты не используются (их публичный репозиторий содержит только README и скриншоты). Движок — [DeFormer](https://github.com/facebookresearch/DeFormer) (Meta), пропатченный для 12 ГБ видеопамяти.
+
+## Что умеет
+
+- **12 стэмов DeFormer**: барабаны, бас, вокал, пианино, акустическая гитара, электрогитара, духовые, тоновая перкуссия, клавишные, ситар, SFX, струнные.
+- **Instrumental** — сумма всех стэмов, кроме вокала.
+- **Очередь**: добавление нескольких файлов drag & drop, прогресс по этапам, отмена, повтор, удаление из списка; готовые результаты сохраняются после перезапуска приложения.
+- **Плеер-микшер**: проигрывание всех дорожек синхронно через Web Audio, кнопки **S** (solo) и **M** (mute), громкость каждой дорожки, волны (клик по волне — перемотка), общий seek-bar.
+- **Скачивание**: каждая дорожка — WAV PCM 16 бит, всё сразу — ZIP-архивом; кнопка «Открыть папку».
+- **Две модели**: DeFormer-S (46M, по умолчанию, ~4.6 ГБ VRAM) и DeFormer-M (152.5M, качество выше, ~7.4 ГБ VRAM). Модели скачиваются кнопкой из интерфейса или скриптом, с проверкой SHA-256.
+- **Интерфейс**: русский и английский, тёмная тема, адаптивная вёрстка; всё работает офлайн, без CDN и сборщика фронтенда.
+- **Только то, что нужно**: разделение на дорожки. MIDI, аккорды, ноты, обложки и т. п. в проект не входят.
+
+## Быстрый старт (Windows)
+
+Нужен Python 3.12 (или 3.11/3.13) и NVIDIA GPU. Проверено на RTX 3060 12 ГБ, Windows, Python 3.12.16, PyTorch 2.11.0+cu128.
+
+```powershell
+cd deformer-studio
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+Скачать модель (184 МБ, DeFormer-S — рекомендуется для 12 ГБ; можно и мышкой в приложении):
+
+```powershell
+.\.venv\Scripts\python.exe scripts\download_model.py s
+# DeFormer-M:  .\.venv\Scripts\python.exe scripts\download_model.py m
+```
+
+Запуск:
+
+```powershell
+start.cmd
+```
+
+или
+
+```powershell
+.\.venv\Scripts\python.exe app.py
+```
+
+Сервер поднимется на `http://127.0.0.1:8765/` (если порт занят — возьмёт следующий) и сам откроет браузер. Вручную модели кладутся в `models/deformer_s.pt` / `models/deformer_m.pt`.
+
+Linux/macOS:
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128   # CPU-сборка тоже запустится, но будет медленно
+pip install -r requirements.txt
+python scripts/download_model.py s
+./start.sh
+```
+
+## Как пользоваться
+
+1. Перетащите один или несколько аудиофайлов в левую панель (или нажмите на неё).
+2. Нажмите **«Запустить очередь»**. Приложение будет разделять треки по одному; под карточкой виден этап и процент.
+3. Когда трек готов — **«Открыть результат»**: можно послушать дорожки в микшере, замьютить/соло, скачать отдельный WAV или весь ZIP, открыть папку с результатами.
+
+Поддерживаемые входные форматы: WAV, FLAC, MP3, OGG, OPUS, AIFF (через `soundfile`/libsndfile). Выход: 12 стэмов + `instrumental.wav`, WAV PCM16, частота и число каналов как у исходника.
+
+### Где лежат файлы
+
+Всё в `deformer-studio/data/` (папка в `.gitignore`):
+
+- `data/uploads/` — загруженные исходники;
+- `data/results/<id>_<имя>/` — `drums.wav`, `bass.wav`, …, `instrumental.wav` и `deformer-studio.json` (метаданные, пики волн, RMS, время);
+- `data/state.json` — очередь/готовые треки для отображения после перезапуска;
+- `data/logs/job_<id>.log` — stderr воркера (полезно при ошибке).
+
+Можно переопределить `DEFORMER_STUDIO_DATA`, `DEFORMER_STUDIO_OUTPUT`, `DEFORMER_STUDIO_MODELS`, `DEFORMER_STUDIO_PORT`, `DEFORMER_STUDIO_DEVICE` (`auto`/`cuda`/`cpu`).
+
+## Почему это работает на 12 ГБ
+
+Оригинальный DeFormer-M при инференсе складывает все 12 слотов в батч, и пик аллокаций на одно 4-секундное окно был **25.8 ГБ** — отсюда OOM. В `vendor/deformer` внесён патч, меняющий только разбиение независимых вычислений (математика и веса не меняются):
+
+- `Separator(..., attn_chunk=32, mlp_chunk=32768, slot_chunk=4)` — ограничивает число строк внимания, токенов MLP и слотов декодера за раз;
+- остатки считаются in-place;
+- в `Separator.separate` добавлен необязательный колбэк прогресса.
+
+Замеры на этой машине (RTX 3060 12 ГБ, `test_song.wav` 10 с):
+
+| Модель | Пик GPU-памяти | Время очереди (10 с аудио) |
+|---|---|---|
+| `deformer_s.pt` (46M) | **4.61 ГБ** | ~19 с чистого инференса / ~22 с вместе с загрузкой модели и записью |
+| `deformer_m.pt` (152.5M) | **7.36 ГБ** | ~50 с |
+
+Проверка эквивалентности: CPU-тесты подтверждают точное совпадение чанкованного и полного прохода; на GPU отличия только на уровне bf16-округления (≈0.7% relRMS для MLP-чанкинга, внимание и slot-чанкинг — точны). В приложении всегда включены `--attn-chunk 32 --mlp-chunk 32768 --slot-chunk 4` и `batch_size=1`.
+
+Важно про память: GPU-пик ограничен, но CPU-RAM растёт с длительностью трека — все 12 стэмов собираются в памяти перед записью (для 3–4 минут это порядка 1–1.5 ГБ, для 10 минут — несколько ГБ). Для очень длинных треков лучше резать на части.
+
+## Структура
+
+```
+app.py                # HTTP-сервер (stdlib), API, очередь, состояние, отдача файлов с Range, ZIP
+engine_worker.py      # отдельный процесс: DeFormer -> 12 WAV + instrumental + метаданные
+static/               # SPA без сборки: index.html, styles.css, app.js, favicon.svg
+vendor/deformer/      # DeFormer (CC-BY-NC-4.0) с патчем памяти; см. THIRD_PARTY_NOTICES.md
+scripts/download_model.py
+models/               # .pt в git не входят; скачиваются скриптом/кнопкой
+tests/test_app.py     # тесты HTTP-слоя без GPU (pytest/unittest)
+data/                 # рабочее: загрузки, результаты, состояние, логи (gitignored)
+docs/                 # скриншоты
+start.cmd / start.sh
+```
+
+### API (локальный, `127.0.0.1`)
+
+- `GET /api/state` — модели, GPU, треки, очередь, прогресс скачивания;
+- `POST /api/tracks?name=<file>` — тело запроса = байты аудио;
+- `DELETE /api/tracks/<id>`, `POST /api/tracks/<id>/cancel|rerun|open-folder`;
+- `POST /api/queue/start` `{ids?: [...]}`, `POST /api/queue/stop`;
+- `GET /api/tracks/<id>/audio`, `GET /api/tracks/<id>/stems/<name>`, `GET /api/tracks/<id>/download.zip`;
+- `POST /api/settings` `{model: "s"|"m"}`, `POST /api/models/download` `{id}`.
+
+## Тесты
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q tests
+```
+
+Проверено вживую (Playwright + Chrome): загрузка файла через drag&drop/выбор, очередь, прогресс, отмена на 24%, повтор, результат, 13 дорожек в микшере, воспроизведение Web Audio, solo/mute, скачивание WAV/ZIP. На реальном `test_song.wav` (10 с) пайплайн выдаёт 12 PCM16-стэмов и `instrumental.wav` с совпадающей длительностью; сумма стэмов коррелирует с миксом ≈0.995.
+
+## Ограничения и заметки
+
+- Только NVIDIA CUDA для нормальной скорости. На CPU тоже запустится (автоматический фолбэк), но очень медленно.
+- Русский и английский интерфейс; другие языки легко добавить в `static/app.js` (объект `I18N`).
+- Одновременно выполняется один GPU-джоб (FIFO); на 12 ГБ это сделано намеренно.
+- Приложение не проверяет обновления и не обращается в сеть, кроме загрузки весов с Hugging Face по явному нажатию/скрипту.
+- **Лицензия.** Наш код (`app.py`, `engine_worker.py`, `static/`, `scripts/`, `tests/`) — MIT (см. `LICENSE`). `vendor/deformer` и веса DeFormer — **CC-BY-NC-4.0**, только некоммерческое использование, атрибуция в `THIRD_PARTY_NOTICES.md`. Веса в репозиторий не коммитятся: они скачиваются с [facebook/DeFormer](https://huggingface.co/facebook/DeFormer). Если планируете коммерческое распространение, нужно отдельное разрешение правообладателей DeFormer.
+
+## English TL;DR
+
+DeFormer Studio is a local, offline 12-stem separator with a small web UI (queue, progress, cancel, stem mixer with solo/mute, WAV/ZIP downloads). It vendors Meta's DeFormer (CC-BY-NC-4.0) with a memory-chunking patch: DeFormer-S peaks at 4.6 GB VRAM and DeFormer-M at 7.36 GB, so both fit a 12 GB RTX 3060. Install PyTorch (CUDA build), `pip install -r requirements.txt`, download a model with `python scripts/download_model.py s`, run `start.cmd` / `python app.py`, open `http://127.0.0.1:8765/`. Our own code is MIT; DeFormer code and weights remain CC-BY-NC-4.0. No G-Labs code or assets are used.

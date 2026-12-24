@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DeFormer Studio</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+      </div>
+      <div class="brand-text">
+        <h1>DeFormer <em>Studio</em></h1>
+        <p data-i18n="tagline">12 стэмов из одной песни — локально</p>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div id="gpuPill" class="pill gpu-pill" title="GPU"><span class="dot"></span><span id="gpuText">GPU…</span></div>
+      <label class="model-pick">
+        <span data-i18n="modelLabel">Модель</span>
+        <select id="modelSelect"></select>
+      </label>
+      <div class="lang-switch" role="group" aria-label="Language">
+        <button type="button" data-lang="ru">RU</button>
+        <button type="button" data-lang="en">EN</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="sidebar">
+      <section class="card add-card">
+        <h2 data-i18n="addTitle">Добавить треки</h2>
+        <div id="dropzone" class="dropzone" tabindex="0" role="button">
+          <div class="drop-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+          </div>
+          <strong data-i18n="dropTitle">Перетащите аудио сюда</strong>
+          <span data-i18n="dropSub">или нажмите, чтобы выбрать файлы</span>
+          <small>WAV · FLAC · MP3 · OGG · OPUS · AIFF</small>
+          <input type="file" id="fileInput" multiple accept=".wav,.flac,.mp3,.ogg,.opus,.aiff,.aif,audio/*" hidden>
+        </div>
+        <div id="uploading" class="uploading hidden"><span class="spinner"></span><span id="uploadingText"></span></div>
+      </section>
+
+      <section class="card stems-card">
+        <h2 data-i18n="whatYouGet">Что получится</h2>
+        <div id="stemChips" class="stem-chips"></div>
+        <p class="hint" data-i18n="stemsHint">12 стэмов DeFormer + instrumental (всё, кроме вокала)</p>
+      </section>
+
+      <section class="sidebar-actions">
+        <button id="startBtn" class="btn primary big" type="button"><span class="ico">▶</span><span data-i18n="startQueue">Запустить очередь</span></button>
+        <button id="stopBtn" class="btn ghost" type="button" data-i18n="stopQueue">Остановить</button>
+      </section>
+
+      <section class="card model-card">
+        <div class="model-head"><h2 id="modelName">DeFormer-S</h2><span id="modelParams" class="badge"></span></div>
+        <p id="modelDesc" class="model-desc"></p>
+        <div id="modelDownload" class="download-box hidden">
+          <p data-i18n="modelMissing">Веса модели ещё не скачаны.</p>
+          <button id="downloadBtn" class="btn soft" type="button"></button>
+          <div id="downloadProgress" class="progress slim hidden"><div class="progress-fill"></div></div>
+          <span id="downloadStatus" class="hint"></span>
+        </div>
+        <p class="privacy-note"><span class="lock">●</span> <span data-i18n="privacy">Аудио никуда не отправляется. Всё считается на этом компьютере.</span></p>
+      </section>
+    </aside>
+
+    <section class="content">
+      <div class="section-head">
+        <h2 data-i18n="queueTitle">Очередь</h2>
+        <span id="queueMeta" class="queue-meta"></span>
+      </div>
+      <div id="tracks" class="tracks"></div>
+      <div id="empty" class="empty">
+        <div class="empty-visual" aria-hidden="true">
+          <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+        </div>
+        <h3 data-i18n="emptyTitle">Пока пусто</h3>
+        <p data-i18n="emptyText">Добавьте аудиофайл слева. DeFormer разложит его на 12 инструментальных дорожек и отдельно соберёт инструментал без вокала.</p>
+      </div>
+      <footer class="footnote" data-i18n="footnote">DeFormer Studio · работает офлайн · модель DeFormer: CC-BY-NC 4.0</footer>
+    </section>
+  </main>
+</div>
+
+<div id="resultModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="resultTitle">
+  <div class="modal-backdrop" data-close="1"></div>
+  <div class="result-panel">
+    <header class="result-head">
+      <div class="result-title-wrap">
+        <button id="closeResult" class="icon-btn" type="button" title="Назад">←</button>
+        <div>
+          <h2 id="resultTitle"></h2>
+          <p id="resultMeta" class="result-meta"></p>
+        </div>
+      </div>
+      <div class="result-actions">
+        <a id="zipLink" class="btn soft" href="#" download>ZIP</a>
+        <button id="openFolderBtn" class="btn soft" type="button" data-i18n="openFolder">Открыть папку</button>
+        <button id="closeResultX" class="icon-btn" type="button" title="Закрыть">✕</button>
+      </div>
+    </header>
+    <div id="resultLoading" class="result-loading"><span class="spinner big-spinner"></span><span data-i18n="loadingStems">Загружаю стэмы для прослушивания…</span></div>
+    <div id="resultError" class="result-error hidden"></div>
+    <div id="mixerWrap" class="mixer-wrap hidden">
+      <div class="transport">
+        <button id="playBtn" class="play-btn" type="button" title="Play">▶</button>
+        <span id="timeNow" class="time">0:00</span>
+        <input id="seek" class="seek" type="range" min="0" max="1000" value="0" step="1">
+        <span id="timeTotal" class="time">0:00</span>
+        <span class="transport-hint" data-i18n="transportHint">S — соло, M — заглушить</span>
+      </div>
+      <div class="stem-list-head">
+        <span data-i18n="stemCol">Дорожка</span>
+        <span data-i18n="waveCol">Волна / громкость</span>
+        <span></span>
+      </div>
+      <div id="stemRows" class="stem-rows"></div>
+      <p class="mixer-note" data-i18n="mixerNote">Instrumental по умолчанию заглушён: он собран из этих же стэмов без вокала, чтобы не суммироваться с ними. Нажмите S на instrumental, чтобы услышать минус.</p>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

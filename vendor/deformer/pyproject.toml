@@ -1,0 +1,42 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+# All rights reserved.
+#
+# This source code is licensed under the license found in the
+# LICENSE file in the root directory of this source tree.
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "deformer"
+version = "1.0.0"
+description = "DeFormer: latent-based music source separation beyond four stems"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "CC-BY-NC-4.0"
+license-files = ["LICENSE"]
+keywords = ["music source separation", "audio", "deep learning"]
+classifiers = [
+  "Intended Audience :: Science/Research",
+  "Programming Language :: Python :: 3",
+  "Topic :: Multimedia :: Sound/Audio :: Analysis",
+]
+dependencies = [
+  "torch>=2.6",
+  "torchaudio>=2.6",
+  "soundfile>=0.12",
+  "numpy>=1.24",
+]
+
+[project.optional-dependencies]
+train = ["omegaconf>=2.3", "museval>=0.4", "wandb>=0.16"]
+dev = ["pytest>=7", "omegaconf>=2.3", "museval>=0.4"]
+
+[project.scripts]
+deformer-separate = "deformer.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["deformer"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

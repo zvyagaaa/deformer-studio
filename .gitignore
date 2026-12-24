@@ -1,0 +1,19 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Model weights are downloaded, never committed (184 MB / 610 MB)
+models/*.pt
+models/*.part
+
+# Runtime data: uploads, results, state, logs, zip cache
+data/
+
+# Local editor
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
