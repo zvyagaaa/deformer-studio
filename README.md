@@ -4,6 +4,25 @@
 
 Репозиторий: <https://github.com/zvyagaaa/deformer-studio>
 
+## Скачать готовую версию (Windows x64)
+
+**[⬇ DeFormer Studio 0.4.0 — установщик для Windows x64](https://github.com/zvyagaaa/deformer-studio/releases/download/v0.4.0/DeFormer-Studio-0.4.0-Windows-x64-Setup.exe)**
+
+Это самораспаковывающийся установщик: внутри уже `DeFormer Studio.exe`, `_internal` с Python/PyTorch/CUDA
+и веса DeFormer-S в `models\deformer_s.pt`. **Python, pip и PyTorch устанавливать не нужно.** Запустите
+скачанный файл, выберите папку для установки (например, `D:\DeFormer Studio`) и после распаковки откройте
+`DeFormer Studio.exe` из этой папки. Нужны Windows 10/11 x64 и NVIDIA GPU; интернет — только для
+дополнительной модели DeFormer-M.
+
+Размер установщика: **1,79 ГиБ** (1 923 194 585 байт). SHA-256:
+`4e7f8dc5bb5f0c8fccfc6a0f067183c5890f308d4bdaeb34a73c178c06d48743`
+([файл контрольной суммы](https://github.com/zvyagaaa/deformer-studio/releases/download/v0.4.0/DeFormer-Studio-0.4.0-Windows-x64-Setup.exe.sha256)).
+
+Если GitHub показывает «This release has no downloadable assets» — откройте
+[страницу релиза v0.4.0](https://github.com/zvyagaaa/deformer-studio/releases/tag/v0.4.0), раздел **Assets**:
+там должен быть файл `DeFormer-Studio-0.4.0-Windows-x64-Setup.exe`. Ссылка на автоматически
+сгенерированные **Source code (zip)** — это не установщик, а исходники.
+
 Промо-материалы для соцсетей: [пост RU](docs/social/post-ru.md) · [короткий EN](docs/social/post-en.md) · [Threads](docs/social/post-threads.md) · [картинка Kokon](docs/social/promo-kokon.jpg)
 
 > [!NOTE]
